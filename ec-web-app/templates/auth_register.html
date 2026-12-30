@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Регистрация — Анализ экспортного контроля</title>
+  <link rel="icon" type="image/png" href="{{ url_for('static', filename='favicon.png') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/auth.css') }}">
+</head>
+<body>
+  <div class="card">
+    <div class="logos-container">
+      <img src="{{ url_for('static', filename='mstu.png') }}" alt="МГТУ" class="logo">
+      <span class="brand-sep"></span>
+      <img src="{{ url_for('static', filename='at.png') }}" alt="Export Control" class="logo-sm">
+    </div>
+
+    <div class="header-text">
+      <h2>Анализ Экспортного Контроля</h2>
+      <p class="subtitle">Создать аккаунт сотрудника</p>
+    </div>
+
+    {% if error %}
+    <div class="error-box">{{ error }}</div>
+    {% endif %}
+
+    {% if info %}
+    <div class="info-box">{{ info }}</div>
+    {% endif %}
+
+    <form method="post">
+      <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+      {% if invite_token %}
+      <input type="hidden" name="invite" value="{{ invite_token }}">
+      {% endif %}
+      <div class="form-group">
+        <label>ФИО сотрудника</label>
+        <input type="text" name="full_name" autocomplete="name"
+               placeholder="Иванов И.И." autofocus>
+      </div>
+      <div class="form-group">
+        <label>Email</label>
+        <input type="email" name="email" value="{{ prefill_email or '' }}"
+               required autocomplete="email" placeholder="you@example.com">
+      </div>
+      <div class="form-group">
+        <label>Пароль</label>
+        <input type="password" name="password" required autocomplete="new-password"
+               placeholder="Минимум 8 символов">
+      </div>
+      <div class="form-group">
+        <label>Повторите пароль</label>
+        <input type="password" name="password2" required autocomplete="new-password"
+               placeholder="Повторите пароль">
+      </div>
+      <button type="submit" class="btn">Зарегистрироваться →</button>
+    </form>
+
+    <div class="footer-block">
+      <div>Уже есть аккаунт? <a href="{{ url_for('auth_login') }}">Войти</a></div>
+      <div class="admin-link"><a href="{{ url_for('admin_login') }}">Вход администратора</a></div>
+    </div>
+  </div>
+</body>
+</html>
+

@@ -1,0 +1,14 @@
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.env
+.venv/
+venv/
+*.log
+ec-deploy-infra/nginx/certs/server.crt
+ec-deploy-infra/nginx/certs/server.key
+ec-deploy-infra/backups/
+ec-deploy-infra/policy_pack/*
+!ec-deploy-infra/policy_pack/.gitkeep
+ec-web-app/instance/
+

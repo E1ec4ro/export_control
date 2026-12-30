@@ -1,0 +1,12 @@
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.env
+.venv/
+venv/
+*.log
+nginx/certs/server.crt
+nginx/certs/server.key
+backups/
+policy_pack/*
+!policy_pack/.gitkeep

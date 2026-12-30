@@ -1,0 +1,12 @@
+stages:
+  - test
+
+policy-data-ci:
+  stage: test
+  image: python:3.12-slim
+  script:
+    - pip install --no-cache-dir -r requirements.txt
+    - ruff check .
+    - mypy ec_policy scripts tests
+    - python -m pytest -v tests/test_no_comments_in_code.py
+    - python -m pytest -v

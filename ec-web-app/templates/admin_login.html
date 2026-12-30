@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Вход администратора — Анализ экспортного контроля</title>
+  <link rel="icon" type="image/png" href="{{ url_for('static', filename='favicon.png') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/auth.css') }}">
+</head>
+<body>
+  <div class="card">
+    <div class="logos-container">
+      <img src="{{ url_for('static', filename='mstu.png') }}" alt="МГТУ" class="logo">
+      <span class="brand-sep"></span>
+      <img src="{{ url_for('static', filename='at.png') }}" alt="Export Control" class="logo-sm">
+    </div>
+
+    <div class="header-text">
+      <h2>Вход администратора</h2>
+      <p class="subtitle">Управление настройками и нормативной базой</p>
+    </div>
+
+    {% if error %}
+    <div class="error-box">{{ error }}</div>
+    {% endif %}
+
+    <form method="post">
+      <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+      <div class="form-group">
+        <label>Пароль администратора</label>
+        <input type="password" name="password" required autocomplete="current-password"
+               placeholder="Пароль администратора" autofocus>
+      </div>
+      <button type="submit" class="btn">Войти →</button>
+    </form>
+
+    <div class="footer-block">
+      <div><a href="{{ url_for('auth_login') }}">← Вернуться ко входу сотрудника</a></div>
+    </div>
+  </div>
+</body>
+</html>
+

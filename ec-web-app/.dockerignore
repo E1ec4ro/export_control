@@ -1,0 +1,17 @@
+.git/
+.pytest_cache/
+.ruff_cache/
+__pycache__/
+*.pyc
+.venv/
+venv/
+instance/
+storage/
+*.db
+*.sqlite3
+*.log
+*.jsonl
+.env
+.env.*
+!.env.example
+

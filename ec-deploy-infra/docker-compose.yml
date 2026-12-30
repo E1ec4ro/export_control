@@ -1,0 +1,453 @@
+services:
+  ec-postgres:
+    image: postgres:16-alpine
+    container_name: ec-postgres
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-export_control}
+      POSTGRES_USER: ${POSTGRES_USER:-ec_user}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
+    volumes:
+      - ec_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-ec_user} -d ${POSTGRES_DB:-export_control}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    networks:
+      - app-net
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+      - DAC_OVERRIDE
+      - FOWNER
+      - SETGID
+      - SETUID
+    logging:
+      driver: json-file
+      options:
+        max-size: "20m"
+        max-file: "5"
+    restart: unless-stopped
+
+  ec-redis:
+    image: redis:7-alpine
+    container_name: ec-redis
+    volumes:
+      - ec_redisdata:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 5s
+    networks:
+      - app-net
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+      - SETGID
+      - SETUID
+    logging:
+      driver: json-file
+      options:
+        max-size: "20m"
+        max-file: "5"
+    restart: unless-stopped
+
+  ec-log-init:
+    image: alpine:3.20
+    container_name: ec-log-init
+    command:
+      - /bin/sh
+      - -c
+      - >-
+        mkdir -p /var/log/ec/core /var/log/ec/docs /var/log/ec/web /var/log/ec/worker /var/log/ec/admin /var/log/ec/nginx /var/lib/ec/uploads /var/lib/ec/shared
+        && touch /var/log/ec/nginx/access.log /var/log/ec/nginx/error.log
+        && chown -R 1000:1000 /var/log/ec /var/lib/ec/uploads /var/lib/ec/shared
+        && chown 101:1000 /var/log/ec/nginx /var/log/ec/nginx/access.log /var/log/ec/nginx/error.log
+        && chmod 775 /var/log/ec /var/lib/ec/uploads /var/lib/ec/shared
+        && chmod 755 /var/log/ec/nginx
+        && chmod 644 /var/log/ec/nginx/access.log /var/log/ec/nginx/error.log
+    volumes:
+      - ec_logs:/var/log/ec
+      - ec_uploads:/var/lib/ec/uploads
+      - ec_shared_data:/var/lib/ec/shared
+    networks:
+      - app-net
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+      - DAC_OVERRIDE
+      - FOWNER
+    logging:
+      driver: json-file
+      options:
+        max-size: "20m"
+        max-file: "5"
+    restart: "no"
+
+  ec-migrate:
+    build:
+      context: ../ec-web-app
+      dockerfile: Dockerfile
+    container_name: ec-migrate
+    user: "1000:1000"
+    command: ["python", "-m", "alembic", "upgrade", "head"]
+    environment:
+      DATABASE_URL: ${DATABASE_URL:?DATABASE_URL is required}
+    depends_on:
+      ec-postgres:
+        condition: service_healthy
+    networks:
+      - app-net
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    logging:
+      driver: json-file
+      options:
+        max-size: "20m"
+        max-file: "5"
+    restart: "no"
+
+  ec-core:
+    build:
+      context: ../ec-core-engine
+      dockerfile: Dockerfile
+    container_name: ec-core
+    user: "1000:1000"
+    expose:
+      - "8765"
+    environment:
+      EC_SERVICE_NAME: core
+      EC_CORE_API_HOST: "0.0.0.0"
+      EC_CORE_API_PORT: "8765"
+      EC_CORE_API_TOKEN: ${EC_CORE_API_TOKEN:?EC_CORE_API_TOKEN is required}
+      EC_CORE_LOCAL_MODEL: ${OLLAMA_MODEL:-gemma2:9b}
+      OLLAMA_HOST: ${OLLAMA_HOST:-http://host.docker.internal:11434}
+      OLLAMA_TIMEOUT: ${OLLAMA_TIMEOUT:-180}
+      EC_POLICY_DATA_DIR: /app/data
+      EC_POLICY_PACK_PATH: ${EC_POLICY_PACK_PATH:-}
+      EC_POLICY_PUBLIC_KEY: ${EC_POLICY_PUBLIC_KEY:-}
+      TNVED_DB_PATH: /app/data/tnved_eaeu.db
+      EC_CORE_LOG_PATH: /var/log/ec/core/core.jsonl
+    volumes:
+      - ../ec-policy-data/data:/app/data:ro
+      - ./policy_pack:/app/policy:ro
+      - ec_logs:/var/log/ec
+    depends_on:
+      ec-log-init:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8765/v1/health', timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+    networks:
+      - app-net
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    logging:
+      driver: json-file
+      options:
+        max-size: "20m"
+        max-file: "5"
+    restart: unless-stopped
+
+  ec-docs:
+    build:
+      context: ../ec-doc-processor
+      dockerfile: Dockerfile
+    container_name: ec-docs
+    user: "1000:1000"
+    expose:
+      - "8766"
+    environment:
+      EC_SERVICE_NAME: docs
+      EC_DOCS_PORT: "8766"
+      EC_DOCS_API_TOKEN: ${EC_DOCS_API_TOKEN:?EC_DOCS_API_TOKEN is required}
+      EC_POLICY_DATA_DIR: /app/data
+      EC_POLICY_PACK_PATH: ${EC_POLICY_PACK_PATH:-}
+      EC_POLICY_PUBLIC_KEY: ${EC_POLICY_PUBLIC_KEY:-}
+      EC_DOCS_LOG_PATH: /var/log/ec/docs/docs.jsonl
+    volumes:
+      - ../ec-policy-data/data:/app/data:ro
+      - ./policy_pack:/app/policy:ro
+      - ec_logs:/var/log/ec
+    depends_on:
+      ec-log-init:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8766/v1/health', timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+    networks:
+      - sandbox-net
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    logging:
+      driver: json-file
+      options:
+        max-size: "20m"
+        max-file: "5"
+    restart: unless-stopped
+
+  ec-web:
+    build:
+      context: ../ec-web-app
+      dockerfile: Dockerfile
+    container_name: ec-web
+    user: "1000:1000"
+    expose:
+      - "5000"
+    environment:
+      EC_SERVICE_NAME: web
+      DATABASE_URL: ${DATABASE_URL:?DATABASE_URL is required}
+      REDIS_URL: redis://ec-redis:6379/0
+      EC_CORE_URL: http://ec-core:8765
+      EC_CORE_API_TOKEN: ${EC_CORE_API_TOKEN:?EC_CORE_API_TOKEN is required}
+      EC_DOCS_URL: http://ec-docs:8766
+      EC_DOCS_API_TOKEN: ${EC_DOCS_API_TOKEN:?EC_DOCS_API_TOKEN is required}
+      SECRET_KEY: ${SECRET_KEY:?SECRET_KEY is required}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:?ADMIN_PASSWORD is required}
+      EC_ENV: production
+      SESSION_COOKIE_SECURE: "${SESSION_COOKIE_SECURE:-1}"
+      STORAGE_DIR: /var/lib/ec/uploads
+      SHARED_DATA_DIR: /var/lib/ec/shared
+      COMMISSION_PROFILES_PATH: /var/lib/ec/shared/commission_profiles.json
+      SETTINGS_PATH: /var/lib/ec/shared/settings.json
+      PROMPTS_PATH: /var/lib/ec/shared/prompts.json
+      EC_POLICY_DATA_DIR: /app/data
+      EC_POLICY_PACK_PATH: ${EC_POLICY_PACK_PATH:-}
+      EC_POLICY_PUBLIC_KEY: ${EC_POLICY_PUBLIC_KEY:-}
+      DEFAULT_MODEL: ${OLLAMA_MODEL:-gemma2:9b}
+      LOG_DIR: /var/log/ec
+    volumes:
+      - ../ec-policy-data/data:/app/data:ro
+      - ./policy_pack:/app/policy:ro
+      - ec_uploads:/var/lib/ec/uploads
+      - ec_shared_data:/var/lib/ec/shared
+      - ec_logs:/var/log/ec
+    depends_on:
+      ec-log-init:
+        condition: service_completed_successfully
+      ec-migrate:
+        condition: service_completed_successfully
+      ec-postgres:
+        condition: service_healthy
+      ec-redis:
+        condition: service_healthy
+      ec-core:
+        condition: service_healthy
+      ec-docs:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:5000/health', timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+    networks:
+      - edge-net
+      - app-net
+      - sandbox-net
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    logging:
+      driver: json-file
+      options:
+        max-size: "20m"
+        max-file: "5"
+    restart: unless-stopped
+
+  ec-worker:
+    build:
+      context: ../ec-web-app
+      dockerfile: Dockerfile
+    container_name: ec-worker
+    command: ["python", "-m", "ec_web.worker"]
+    user: "1000:1000"
+    environment:
+      EC_SERVICE_NAME: worker
+      DATABASE_URL: ${DATABASE_URL:?DATABASE_URL is required}
+      REDIS_URL: redis://ec-redis:6379/0
+      EC_CORE_URL: http://ec-core:8765
+      EC_CORE_API_TOKEN: ${EC_CORE_API_TOKEN:?EC_CORE_API_TOKEN is required}
+      EC_DOCS_URL: http://ec-docs:8766
+      EC_DOCS_API_TOKEN: ${EC_DOCS_API_TOKEN:?EC_DOCS_API_TOKEN is required}
+      SECRET_KEY: ${SECRET_KEY:?SECRET_KEY is required}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:?ADMIN_PASSWORD is required}
+      EC_ENV: production
+      STORAGE_DIR: /var/lib/ec/uploads
+      SHARED_DATA_DIR: /var/lib/ec/shared
+      COMMISSION_PROFILES_PATH: /var/lib/ec/shared/commission_profiles.json
+      SETTINGS_PATH: /var/lib/ec/shared/settings.json
+      PROMPTS_PATH: /var/lib/ec/shared/prompts.json
+      EC_POLICY_DATA_DIR: /app/data
+      EC_POLICY_PACK_PATH: ${EC_POLICY_PACK_PATH:-}
+      EC_POLICY_PUBLIC_KEY: ${EC_POLICY_PUBLIC_KEY:-}
+      EC_WORKER_CONCURRENCY: ${EC_WORKER_CONCURRENCY:-1}
+      DEFAULT_MODEL: ${OLLAMA_MODEL:-gemma2:9b}
+      LOG_DIR: /var/log/ec
+    volumes:
+      - ../ec-policy-data/data:/app/data:ro
+      - ./policy_pack:/app/policy:ro
+      - ec_uploads:/var/lib/ec/uploads
+      - ec_shared_data:/var/lib/ec/shared
+      - ec_logs:/var/log/ec
+    depends_on:
+      ec-log-init:
+        condition: service_completed_successfully
+      ec-migrate:
+        condition: service_completed_successfully
+      ec-postgres:
+        condition: service_healthy
+      ec-redis:
+        condition: service_healthy
+      ec-core:
+        condition: service_healthy
+      ec-docs:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import os, redis; redis.from_url(os.environ['REDIS_URL'], socket_timeout=3).ping()"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    networks:
+      - app-net
+      - sandbox-net
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    logging:
+      driver: json-file
+      options:
+        max-size: "20m"
+        max-file: "5"
+    restart: unless-stopped
+
+  ec-admin:
+    build:
+      context: ../service-admin
+      dockerfile: Dockerfile
+    container_name: ec-admin
+    user: "1000:1000"
+    expose:
+      - "5001"
+    environment:
+      EC_SERVICE_NAME: admin
+      DATABASE_URL: ${DATABASE_URL:?DATABASE_URL is required}
+      SECRET_KEY: ${SECRET_KEY:?SECRET_KEY is required}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:?ADMIN_PASSWORD is required}
+      LOG_DIR: /var/log/ec
+      SESSION_COOKIE_SECURE: "${SESSION_COOKIE_SECURE:-1}"
+      INVITE_BASE_URL: ${INVITE_BASE_URL:-}
+    volumes:
+      - ec_logs:/var/log/ec:ro
+    depends_on:
+      ec-log-init:
+        condition: service_completed_successfully
+      ec-migrate:
+        condition: service_completed_successfully
+      ec-postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:5001/health', timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+    networks:
+      - edge-net
+      - app-net
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    logging:
+      driver: json-file
+      options:
+        max-size: "20m"
+        max-file: "5"
+    restart: unless-stopped
+
+  ec-nginx:
+    image: nginx:1.27-alpine
+    container_name: ec-nginx
+    command: ["nginx", "-g", "daemon off;"]
+    ports:
+      - "${EC_HTTP_PORT:-80}:80"
+      - "${EC_HTTPS_PORT:-443}:443"
+    volumes:
+      - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./nginx/certs:/etc/nginx/certs:ro
+      - ec_logs:/var/log/ec
+    depends_on:
+      ec-log-init:
+        condition: service_completed_successfully
+      ec-web:
+        condition: service_healthy
+      ec-admin:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1/nginx-health || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    networks:
+      - edge-net
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+      - DAC_OVERRIDE
+      - NET_BIND_SERVICE
+      - SETGID
+      - SETUID
+    logging:
+      driver: json-file
+      options:
+        max-size: "20m"
+        max-file: "5"
+    restart: unless-stopped
+
+networks:
+  edge-net:
+    driver: bridge
+  app-net:
+    driver: bridge
+  sandbox-net:
+    driver: bridge
+    internal: true
+
+volumes:
+  ec_pgdata:
+  ec_redisdata:
+  ec_uploads:
+  ec_shared_data:
+  ec_logs:

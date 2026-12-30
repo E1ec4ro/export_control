@@ -1,0 +1,347 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="csrf-token" content="{{ csrf_token() }}">
+    <title>{{ admin_page_title }}</title>
+    <link rel="stylesheet" href="{{ url_for('service_admin.static', filename='service_admin.css') }}">
+    <script defer src="{{ url_for('service_admin.static', filename='service_admin.js') }}"></script>
+</head>
+<body class="admin-body">
+    <header class="topbar">
+        <div class="topbar-left">
+            <div class="brand-badge">EC</div>
+            <div>
+                <h1 class="topbar-title">{{ admin_page_title }}</h1>
+                <p class="topbar-sub">Управление доступом, приглашения и логи сервисов</p>
+            </div>
+        </div>
+        <div class="topbar-actions">
+            <a href="{{ service_home_url }}" class="btn btn-ghost">В сервис</a>
+            <form method="post" action="{{ logout_url }}">
+                <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+                <button type="submit" class="btn btn-dark">Выйти</button>
+            </form>
+        </div>
+    </header>
+
+    <main
+        id="dashboard-root"
+        class="container"
+        data-charts="{{ chart_payload_json }}"
+        data-invites-url="{{ url_for('.create_invite') }}"
+        data-logs-stream-url="{{ url_for('.logs_stream') }}"
+        data-logs-download-url="{{ url_for('.logs_download') }}"
+    >
+        <section class="kpi-grid">
+            <article class="kpi-card">
+                <span class="kpi-label">Всего пользователей</span>
+                <strong class="kpi-value">{{ total_users }}</strong>
+            </article>
+            <article class="kpi-card">
+                <span class="kpi-label">Ожидают (Pending)</span>
+                <strong class="kpi-value kpi-amber">{{ pending_users }}</strong>
+            </article>
+            <article class="kpi-card">
+                <span class="kpi-label">Активных (Approved)</span>
+                <strong class="kpi-value kpi-green">{{ approved_users }}</strong>
+            </article>
+            <article class="kpi-card">
+                <span class="kpi-label">Отклонено / Забанено</span>
+                <strong class="kpi-value kpi-red">{{ rejected_users }} / {{ banned_users }}</strong>
+            </article>
+            <article class="kpi-card">
+                <span class="kpi-label">Конверсия ИИ</span>
+                <strong class="kpi-value kpi-indigo">{{ "%.1f"|format(conversion) }}%</strong>
+            </article>
+        </section>
+
+        <section class="card tabs-shell">
+            <nav class="tabs-bar" aria-label="Разделы администрирования">
+                <button type="button" class="tab-btn is-active" data-tab="users">Пользователи ({{ total_users }})</button>
+                <button type="button" class="tab-btn" data-tab="pending">Заявки ({{ pending_users }})</button>
+                <button type="button" class="tab-btn" data-tab="invites">Приглашения</button>
+                <button type="button" class="tab-btn" data-tab="analytics">Графики и аудит</button>
+                <button type="button" class="tab-btn" data-tab="logs">Логи сервисов</button>
+            </nav>
+
+            <div id="panel-users" class="tab-panel">
+                <div class="panel-header">
+                    <h2 class="panel-title">Пользователи</h2>
+                    <form method="get" action="{{ url_for('.dashboard') }}" class="inline-search">
+                        {% if chart_user_id %}<input type="hidden" name="chart_user" value="{{ chart_user_id }}">{% endif %}
+                        <input
+                            type="search"
+                            name="q"
+                            value="{{ request.args.get('q', '') }}"
+                            placeholder="Поиск по email..."
+                            class="text-input input-sm"
+                        >
+                        <button type="submit" class="btn btn-dark btn-sm">Найти</button>
+                    </form>
+                </div>
+
+                {% set q = (request.args.get('q') or '').strip().lower() %}
+                <div class="list-stack">
+                    {% for row in user_rows %}
+                    {% if not q or q in row.email.lower() %}
+                    <div class="user-row">
+                        <div class="user-main">
+                            <div class="user-email">{{ row.email }}</div>
+                            <div class="user-meta">
+                                ID: {{ row.id }}
+                                {% if row.full_name %} · {{ row.full_name }}{% endif %}
+                                · Роль: {{ row.role }}
+                                · Статус: {{ row.approval_status }}
+                            </div>
+                        </div>
+                        <div class="user-dates">
+                            <span>Вход: {% if row.last_login %}{{ row.last_login.strftime('%d.%m.%Y %H:%M') }}{% else %}—{% endif %}</span>
+                            <span>ИИ: {% if row.last_use %}{{ row.last_use.strftime('%d.%m.%Y %H:%M') }}{% else %}—{% endif %}</span>
+                        </div>
+                        <div class="user-badges">
+                            <span class="badge {% if row.is_banned %}badge-red{% elif row.approval_status == 'pending' %}badge-amber{% elif row.approval_status == 'rejected' %}badge-slate{% else %}badge-green{% endif %}">
+                                {{ row.status }}
+                            </span>
+                        </div>
+                        <div class="user-actions">
+                            {% if row.approval_status != 'active' %}
+                            <form method="post" action="{{ url_for('.user_approve', user_id=row.id) }}">
+                                <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+                                {% if chart_user_id %}<input type="hidden" name="chart_user" value="{{ chart_user_id }}">{% endif %}
+                                {% if request.args.get('q') %}<input type="hidden" name="q" value="{{ request.args.get('q') }}">{% endif %}
+                                <button type="submit" class="btn btn-success btn-xs">Одобрить</button>
+                            </form>
+                            {% endif %}
+                            {% if row.approval_status != 'rejected' %}
+                            <form method="post" action="{{ url_for('.user_reject', user_id=row.id) }}">
+                                <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+                                {% if chart_user_id %}<input type="hidden" name="chart_user" value="{{ chart_user_id }}">{% endif %}
+                                {% if request.args.get('q') %}<input type="hidden" name="q" value="{{ request.args.get('q') }}">{% endif %}
+                                <button type="submit" class="btn btn-ghost btn-xs">Отклонить</button>
+                            </form>
+                            {% endif %}
+                            <form method="post" action="{{ url_for('.user_kick', user_id=row.id) }}">
+                                <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+                                {% if chart_user_id %}<input type="hidden" name="chart_user" value="{{ chart_user_id }}">{% endif %}
+                                {% if request.args.get('q') %}<input type="hidden" name="q" value="{{ request.args.get('q') }}">{% endif %}
+                                <button type="submit" class="btn btn-ghost btn-xs">Выбить</button>
+                            </form>
+                            {% if row.is_banned %}
+                            <form method="post" action="{{ url_for('.user_unban', user_id=row.id) }}">
+                                <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+                                {% if chart_user_id %}<input type="hidden" name="chart_user" value="{{ chart_user_id }}">{% endif %}
+                                {% if request.args.get('q') %}<input type="hidden" name="q" value="{{ request.args.get('q') }}">{% endif %}
+                                <button type="submit" class="btn btn-ghost btn-xs">Разбанить</button>
+                            </form>
+                            {% else %}
+                            <form method="post" action="{{ url_for('.user_ban', user_id=row.id) }}">
+                                <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+                                {% if chart_user_id %}<input type="hidden" name="chart_user" value="{{ chart_user_id }}">{% endif %}
+                                {% if request.args.get('q') %}<input type="hidden" name="q" value="{{ request.args.get('q') }}">{% endif %}
+                                <button type="submit" class="btn btn-primary btn-xs">Забанить</button>
+                            </form>
+                            {% endif %}
+                            <form method="post" action="{{ url_for('.user_delete', user_id=row.id) }}" data-confirm="Удалить пользователя навсегда?">
+                                <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+                                {% if chart_user_id %}<input type="hidden" name="chart_user" value="{{ chart_user_id }}">{% endif %}
+                                {% if request.args.get('q') %}<input type="hidden" name="q" value="{{ request.args.get('q') }}">{% endif %}
+                                <button type="submit" class="btn btn-danger btn-xs">Удалить</button>
+                            </form>
+                        </div>
+                    </div>
+                    {% endif %}
+                    {% else %}
+                    <p class="empty-note">Пользователей пока нет.</p>
+                    {% endfor %}
+                </div>
+            </div>
+
+            <div id="panel-pending" class="tab-panel is-hidden">
+                <h2 class="panel-title">Ожидают подтверждения</h2>
+                <div class="list-stack">
+                    {% for row in pending_rows %}
+                    <div class="user-row">
+                        <div class="user-main">
+                            <div class="user-email">{{ row.email }}</div>
+                            <div class="user-meta">ID: {{ row.id }}{% if row.full_name %} · {{ row.full_name }}{% endif %}</div>
+                        </div>
+                        <div class="user-actions">
+                            <form method="post" action="{{ url_for('.user_approve', user_id=row.id) }}">
+                                <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+                                <button type="submit" class="btn btn-success btn-sm">Одобрить</button>
+                            </form>
+                            <form method="post" action="{{ url_for('.user_reject', user_id=row.id) }}">
+                                <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+                                <button type="submit" class="btn btn-danger btn-sm">Отклонить</button>
+                            </form>
+                        </div>
+                    </div>
+                    {% else %}
+                    <p class="empty-note">Нет заявок, ожидающих одобрения.</p>
+                    {% endfor %}
+                </div>
+            </div>
+
+            <div id="panel-invites" class="tab-panel is-hidden">
+                <h2 class="panel-title">Одноразовые приглашения</h2>
+                <form id="invite-create-form" class="invite-form">
+                    <div class="form-group">
+                        <label for="invite-role" class="field-label">Роль</label>
+                        <select id="invite-role" name="role" class="text-input input-sm">
+                            <option value="user">user</option>
+                            <option value="expert">expert</option>
+                            <option value="operator">operator</option>
+                            <option value="admin">admin</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label for="invite-hours" class="field-label">Срок (часы)</label>
+                        <input id="invite-hours" name="expires_hours" type="number" min="1" max="720" value="72" class="text-input input-sm">
+                    </div>
+                    <button type="submit" class="btn btn-primary btn-sm">Создать приглашение</button>
+                </form>
+
+                <div id="invite-result" class="invite-result is-hidden">
+                    <span class="field-label">Одноразовая ссылка (сохраните сейчас):</span>
+                    <div class="invite-url-row">
+                        <input id="invite-url-output" type="text" readonly class="text-input input-sm">
+                        <button type="button" id="invite-copy-btn" class="btn btn-dark btn-sm">Копировать</button>
+                    </div>
+                </div>
+                <div id="invite-error" class="alert-error is-hidden"></div>
+
+                <div class="table-wrap">
+                    <table class="data-table">
+                        <thead>
+                            <tr>
+                                <th>Префикс хэша</th>
+                                <th>Роль</th>
+                                <th>Создано</th>
+                                <th>Истекает</th>
+                                <th>Статус</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for inv in invites %}
+                            <tr>
+                                <td class="mono">{{ inv.prefix }}</td>
+                                <td>{{ inv.role }}</td>
+                                <td>{{ inv.created_at.strftime('%d.%m.%Y %H:%M') }}</td>
+                                <td>{{ inv.expires_at.strftime('%d.%m.%Y %H:%M') }}</td>
+                                <td>{{ inv.status }}</td>
+                            </tr>
+                            {% else %}
+                            <tr>
+                                <td colspan="5" class="empty-note">Приглашений ещё не создавалось.</td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+
+            <div id="panel-analytics" class="tab-panel is-hidden">
+                <form method="get" action="{{ url_for('.dashboard') }}" class="chart-filter-form">
+                    <div class="chart-filter-fields">
+                        <label for="chartUserFilter" class="field-label">Фильтр по пользователю</label>
+                        <input
+                            type="search"
+                            id="chartUserFilter"
+                            placeholder="Поиск по email для списка..."
+                            autocomplete="off"
+                            class="text-input input-sm"
+                        >
+                        <select id="chart_user" name="chart_user" class="text-input input-sm" data-auto-submit="true">
+                            <option value="" {% if not chart_user_id %}selected{% endif %}>Все пользователи</option>
+                            {% for u in chart_users %}
+                            <option value="{{ u.id }}" {% if chart_user_id == u.id %}selected{% endif %}>{{ u.email }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                </form>
+
+                <div class="charts-grid">
+                    <div class="chart-box">
+                        <h3 class="chart-title">Активность за 14 дней{% if chart_user_label %} — {{ chart_user_label }}{% endif %}</h3>
+                        <div id="histChartRoot" class="canvas-wrap">
+                            <canvas id="activityHistogram"></canvas>
+                        </div>
+                    </div>
+                    <div class="chart-box">
+                        <h3 class="chart-title">{% if chart_user_label %}Статус пользователя{% else %}Состояние базы{% endif %}</h3>
+                        <div id="pieChartRoot" class="canvas-wrap">
+                            <canvas id="statusChart"></canvas>
+                        </div>
+                    </div>
+                </div>
+
+                <h3 class="panel-title">Журнал действий администратора (AuditLog)</h3>
+                <div class="table-wrap">
+                    <table class="data-table">
+                        <thead>
+                            <tr>
+                                <th>Время</th>
+                                <th>Актор</th>
+                                <th>Действие</th>
+                                <th>Цель</th>
+                                <th>Детали</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for item in audit_logs %}
+                            <tr>
+                                <td class="mono">{{ item.created_at.strftime('%d.%m.%Y %H:%M:%S') }}</td>
+                                <td>{{ item.actor }}</td>
+                                <td class="mono">{{ item.action_type }}</td>
+                                <td>{{ item.target }}</td>
+                                <td class="mono">{{ item.details }}</td>
+                            </tr>
+                            {% else %}
+                            <tr>
+                                <td colspan="5" class="empty-note">Записей аудита пока нет.</td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+
+            <div id="panel-logs" class="tab-panel is-hidden">
+                <div class="panel-header">
+                    <h2 class="panel-title">Логи сервисов (Live SSE)</h2>
+                    <div class="log-status-bar">
+                        <span id="log-sse-status" class="badge badge-slate">Ожидание</span>
+                    </div>
+                </div>
+
+                <div class="log-controls">
+                    <select id="log-service" class="text-input input-sm" aria-label="Сервис">
+                        {% for svc in log_services %}
+                        <option value="{{ svc }}">{{ svc }}</option>
+                        {% endfor %}
+                    </select>
+                    <select id="log-level" class="text-input input-sm" aria-label="Уровень">
+                        <option value="">Все уровни</option>
+                        <option value="DEBUG">DEBUG</option>
+                        <option value="INFO">INFO</option>
+                        <option value="WARNING">WARNING</option>
+                        <option value="ERROR">ERROR</option>
+                        <option value="CRITICAL">CRITICAL</option>
+                    </select>
+                    <input id="log-job-id" type="text" placeholder="job_id" class="text-input input-sm">
+                    <input id="log-request-id" type="text" placeholder="request_id" class="text-input input-sm">
+                    <input id="log-query" type="search" placeholder="Поиск по тексту..." class="text-input input-sm">
+                    <button type="button" id="log-apply-btn" class="btn btn-primary btn-sm">Применить</button>
+                    <button type="button" id="log-toggle-btn" class="btn btn-dark btn-sm">Пауза</button>
+                    <button type="button" id="log-clear-btn" class="btn btn-ghost btn-sm">Очистить</button>
+                    <a id="log-download-btn" href="{{ url_for('.logs_download', service='all') }}" class="btn btn-success btn-sm">Скачать ZIP</a>
+                </div>
+
+                <div id="log-stream-output" class="log-console" aria-live="polite"></div>
+            </div>
+        </section>
+    </main>
+</body>
+</html>

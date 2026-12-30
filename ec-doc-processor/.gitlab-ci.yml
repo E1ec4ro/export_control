@@ -1,0 +1,9 @@
+stages:
+  - test
+
+test:
+  image: python:3.11-slim
+  stage: test
+  script:
+    - pip install --no-cache-dir Flask==3.0.3 PyMuPDF==1.25.5 python-docx==1.1.2 pypdf==5.1.0 openpyxl>=3.1.0 defusedxml>=0.7.1 pytest>=8.0.0
+    - python -m pytest -v

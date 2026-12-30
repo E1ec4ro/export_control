@@ -1,0 +1,707 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Анализ экспортного контроля</title>
+    <link rel="icon" type="image/png" href="{{ url_for('static', filename='favicon.png') }}">
+    <meta name="csrf-token" content="{{ csrf_token() }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/app.css') }}">
+</head>
+<body>
+
+<header class="topbar">
+    <div class="brand-group">
+        <img id="site-logo-left"
+             src="{{ logo_url if logo_url else url_for('static', filename='mstu.png') }}"
+             alt="Логотип" class="logo">
+        <span class="brand-sep"></span>
+        <img src="{{ url_for('static', filename='at.png') }}" alt="Export Control" class="logo-small">
+    </div>
+
+    <nav class="nav-tabs">
+        <button type="button" id="tab-btn-analysis" class="nav-tab active">
+            <span class="nav-dot"></span>Анализ статьи
+        </button>
+        <button type="button" id="tab-btn-journal" class="nav-tab">
+            <span class="nav-dot"></span>Журнал проверок
+        </button>
+        <button type="button" id="tab-btn-normative" class="nav-tab">
+            <span class="nav-dot"></span>Актуальные нормативные документы
+        </button>
+    </nav>
+
+    <div class="user-controls">
+        <button id="history-toggle" class="history-toggle" type="button"
+                aria-controls="hist-sidebar" aria-expanded="false">История</button>
+        {% if current_user_email %}
+        <button type="button" id="user-profile-pill" class="user-email-pill"
+                title="Нажмите, чтобы указать ФИО эксперта для аккаунта">{{ current_user_fio or current_user_email }}</button>
+        {% endif %}
+        <form method="post" action="{{ url_for('auth_logout') }}" style="margin:0;">
+            <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+            <button type="submit" title="Выйти" class="logout-btn">Выйти</button>
+        </form>
+        {% if is_admin %}
+        <button type="button" id="open-settings-btn" class="gear-btn" title="Настройки">⚙</button>
+        {% endif %}
+    </div>
+</header>
+
+<div class="app-shell">
+
+    <aside id="hist-sidebar">
+        <div class="hist-header-row">
+            <div class="hist-header">История проверок</div>
+            <span id="hist-count" class="hist-count-badge">0</span>
+        </div>
+        <div class="hist-search-wrap">
+            <input type="text" id="hist-search" class="hist-search-input" placeholder="Поиск статей...">
+        </div>
+        <div class="hist-list" id="hist-list">
+            <div class="hist-empty" id="hist-empty">Здесь появятся<br>обработанные статьи</div>
+        </div>
+    </aside>
+
+    <main class="main-workspace">
+
+        <div id="analysis-view" class="container">
+            <div class="page-head">
+                <h1>Анализ Экспортного Контроля</h1>
+                <p class="page-subtitle">Прикрепите статью, настройте комиссию при необходимости и запустите проверку</p>
+            </div>
+
+            <div class="upload-section" id="drop-area">
+                <div class="drop-icon" id="drop-icon" aria-hidden="true">
+                    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+                        <polyline points="14 2 14 8 20 8"></polyline>
+                        <line x1="12" y1="18" x2="12" y2="12"></line>
+                        <polyline points="9 15 12 12 15 15"></polyline>
+                    </svg>
+                </div>
+                <div class="drop-title" id="drop-title">Перетащите статью сюда или нажмите для выбора</div>
+                <div class="drop-subtitle" id="drop-subtitle">PDF, DOCX, DOC, TXT, RTF · Макс. 50 МБ</div>
+                <div class="drop-actions">
+                    <label for="file-upload" class="custom-file-upload">
+                        <span id="file-name">Выбрать файл статьи</span>
+                    </label>
+                    <input id="file-upload" type="file" accept=".pdf,.docx,.doc,.txt,.rtf"/>
+
+                    <label for="author-cert-file" class="cert-upload-btn">
+                        <span>Прикрепить авторскую справку</span>
+                    </label>
+                    <input id="author-cert-file" type="file" accept=".docx,.doc,.pdf,.txt" style="display:none;">
+                </div>
+                <div id="author-cert-status" class="cert-status-line"></div>
+            </div>
+
+            <details class="pre-kw-disclosure" id="pre-kw-disclosure">
+                <summary>
+                    <span class="pre-kw-summary-left">
+                        <span class="pre-kw-caret">▸</span>
+                        <span>Дополнительные ключевые слова эксперта (необязательно)</span>
+                    </span>
+                    <button type="button" id="pre-kw-add-btn" class="pre-kw-add-link">+ Добавить вручную</button>
+                </summary>
+                <div class="pre-kw-body">
+                    <div id="pre-kw-input-box" style="display:none; margin:8px 0; gap:6px;">
+                        <input type="text" id="pre-kw-input" placeholder="Введите ключевое слово..." style="flex:1; padding:6px 10px; border:1px solid #CBD5E1; border-radius:7px; font-size:13px;">
+                        <button type="button" id="pre-kw-confirm-btn" style="background:#2563EB; color:#fff; border:none; padding:5px 12px; border-radius:7px; cursor:pointer; font-weight:600;">✓</button>
+                        <button type="button" id="pre-kw-cancel-btn" style="background:#F1F5F9; color:#475569; border:1px solid #CBD5E1; padding:5px 12px; border-radius:7px; cursor:pointer;">✕</button>
+                    </div>
+                    <div id="pre-manual-keywords" style="display:flex; flex-wrap:wrap; gap:6px; min-height:24px; padding-top:6px;">
+                        <span id="no-pre-kw" style="font-size:12.5px; color:#94A3B8; font-style:italic;">Ключевые слова не добавлены (будут извлечены из статьи)</span>
+                    </div>
+                </div>
+            </details>
+
+            <div class="post-upload-controls" id="post-upload-controls">
+                <div class="commission-bar-card" id="commission-bar-card">
+                    <div class="commission-bar-info">
+                        <span class="commission-bar-label">Комиссия:</span>
+                        <span id="commission-summary-text" class="commission-summary-value">ИЭиАС · 3 чел.</span>
+                    </div>
+                    <button type="button" id="commission-config-btn" class="commission-open-btn">
+                        Настроить комиссию
+                    </button>
+                </div>
+
+                <label class="sw-mode-pill" for="software-tech-mode"
+                       title="Активирует углублённый аудит исходного кода, алгоритмов, криптографических примитивов, КИИ/АСУ ТП и передачи нематериальных технологий (Списки 4, 5 Указа № 1299)">
+                    <span>Режим ПО и КИИ</span>
+                    <input type="checkbox" id="software-tech-mode">
+                    <span class="sw-toggle-track"></span>
+                </label>
+            </div>
+
+            <button id="analyze-btn" class="btn" style="width:100%;">Запустить анализ →</button>
+
+            <div class="progress-container" id="progress-container">
+                <div class="progress-bar" id="progress-bar">0%</div>
+            </div>
+            <div class="status-text" id="status-text"></div>
+            <div class="timer-box" id="timer-box">
+                <div class="timer-inner">Время анализа: <span id="timer-text">0:00</span></div>
+            </div>
+            <div id="error-msg" class="error"></div>
+
+            <div id="result-section">
+                <div class="result-item">
+                    <span class="label">Название статьи</span>
+                    <div id="result-title" contenteditable="true" title="Нажмите для редактирования названия статьи" style="font-size:17px; font-weight:700; color:#0F172A; border-bottom:1px dashed #CBD5E1; outline:none; padding:2px 0;"></div>
+                </div>
+                <div class="result-item" id="result-authors-section" style="display:none;">
+                    <span class="label">Авторы</span>
+                    <div id="result-authors" contenteditable="true" title="Нажмите для редактирования авторов" style="color:#334155; font-size:14px; border-bottom:1px dashed #CBD5E1; outline:none; padding:2px 0;"></div>
+                </div>
+                <div class="result-item" id="result-affiliation-section" style="display:none;">
+                    <span class="label">Организация авторов</span>
+                    <div id="result-affiliation" style="color:#334155; font-size:13.5px;"></div>
+                </div>
+                <div class="result-item" id="metadata-extraction-warning" style="display:none; color:#92400E; background:#FEF3C7; border:1px solid #FDE68A; padding:9px 12px; border-radius:8px; font-size:13px;"></div>
+                <div class="result-item" id="article-kw-section" style="display:none;">
+                    <span class="label" style="color:#1D4ED8;">Ключевые слова из статьи (авторские)</span>
+                    <div id="result-article-keywords" style="display:flex; flex-wrap:wrap; gap:6px; margin-top:4px;"></div>
+                </div>
+                <div class="result-item">
+                    <span class="label">Ключевые слова (ИИ)</span>
+                    <div id="result-keywords"></div>
+                </div>
+
+                <div class="result-item" id="tn-ved-section" style="border:1px solid #E2E8F0; border-radius:12px; overflow:hidden; margin-top:16px;">
+                    <div style="background:#F8FAFC; padding:10px 14px; border-bottom:1px solid #E2E8F0; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+                        <div>
+                            <span class="label" style="margin:0;">Коды ТН ВЭД ЕАЭС (ранжированные по упоминаниям)</span>
+                            <div style="font-size:11.5px; color:#64748B; margin-top:2px;">Подтверждённые коды включены по умолчанию. Перед выгрузкой эксперт может снять ненужные позиции.</div>
+                        </div>
+                        <div style="display:flex; gap:8px;">
+                            <button type="button" id="tnved-select-all" style="background:#EFF6FF; color:#1D4ED8; border:1px solid #BFDBFE; padding:4px 10px; border-radius:7px; cursor:pointer; font-size:12px; font-weight:600;">✓ Выбрать все</button>
+                            <button type="button" id="tnved-deselect-all" style="background:#FFFFFF; color:#64748B; border:1px solid #CBD5E1; padding:4px 10px; border-radius:7px; cursor:pointer; font-size:12px;">✕ Снять все</button>
+                        </div>
+                    </div>
+                    <table style="width:100%; border-collapse:collapse; margin-top:0;">
+                        <thead>
+                            <tr>
+                                <th style="width:55px; text-align:center;">Выбор</th>
+                                <th style="width:115px;">Код ТН ВЭД</th>
+                                <th style="width:105px;">Контроль</th>
+                                <th style="width:115px;">Упоминания</th>
+                                <th>Описание товарной позиции</th>
+                            </tr>
+                        </thead>
+                        <tbody id="tn-ved-tbody"></tbody>
+                    </table>
+                </div>
+
+                <div class="expert-card" id="expert-decision-section" style="padding:14px 16px; border:1px solid #E2E8F0; border-radius:12px; background:#F8FAFC; margin-top:16px;">
+                    <div style="display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap;">
+                        <div>
+                            <div style="font-size:13.5px; font-weight:700; color:#0F172A;">Реквизиты подразделения и экспертной комиссии <span style="font-weight:400; color:#64748B;">(для актов ВОО, Word и Excel)</span></div>
+                            <div id="result-commission-summary" style="font-size:12.5px; color:#475569; margin-top:4px; line-height:1.45;"></div>
+                        </div>
+                        <button type="button" id="result-commission-btn" class="commission-open-btn">
+                            Настроить институт и состав комиссии
+                        </button>
+                    </div>
+                </div>
+
+                <div class="result-item" id="verified-topics-section" style="display:none;">
+                    <span class="label" style="color:#166534; margin-top:16px;">Проверяемые темы (БПЛА / Дроны)</span>
+                    <table style="width:100%; border-collapse: collapse; margin-top: 5px;">
+                        <thead style="background-color:#F0FDF4;">
+                            <tr><th style="width:200px;">Тема</th><th style="width:80px;">Кол-во</th><th>Примеры из текста</th></tr>
+                        </thead>
+                        <tbody id="verified-topics-tbody"></tbody>
+                    </table>
+                </div>
+
+                <div class="result-item" id="locations-section" style="display:none;">
+                    <span class="label" style="color:#B91C1C; margin-top:16px;">Местоположение / Объекты / Адреса</span>
+                    <div id="locations-list" style="display:flex; flex-wrap:wrap; gap:8px; margin-top:5px;"></div>
+                </div>
+
+                <div class="result-item" id="undesirable-orgs-section" style="display:none;">
+                    <span class="label" style="color:#991B1B; margin-top:16px;">Нежелательные организации</span>
+                    <div id="undesirable-orgs-list" style="margin-top:5px;"></div>
+                </div>
+                <div class="result-item" id="foreign-agents-section" style="display:none;">
+                    <span class="label" style="color:#6B21A8; margin-top:16px;">Иноагенты</span>
+                    <div id="foreign-agents-list" style="margin-top:5px;"></div>
+                </div>
+
+                <div class="result-item" id="fstec-section" style="margin-top:16px;">
+                    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px; flex-wrap:wrap; gap:8px;">
+                        <span class="label" style="color:#B91C1C; margin:0;">Экспертиза ФСТЭК</span>
+                        <button type="button" id="fstec-check-btn" style="background:#EFF6FF; color:#1D4ED8; border:1px solid #BFDBFE; border-radius:7px; padding:4px 11px; font-size:12px; font-weight:600; cursor:pointer;">Проверить базу ФСТЭК</button>
+                    </div>
+                    <div id="fstec-check-toast" style="display:none; margin-bottom:8px; padding:8px 12px; background:#F0FDF4; border:1px solid #BBF7D0; border-radius:8px; font-size:12.5px; color:#166534;"></div>
+                    <div id="fstec-order-badge" style="margin-bottom:6px; font-size:12.5px; color:#B91C1C; font-weight:600;"></div>
+                    <div id="fstec-risk-badge" style="margin-bottom:10px; font-weight:700;"></div>
+                    <div id="fstec-empty-note" style="display:none; margin-bottom:10px; padding:10px 14px; background:#F0FDF4; border:1px solid #BBF7D0; border-radius:9px; font-size:12.5px; color:#166534;"></div>
+                    <table style="table-layout:fixed; width:100%; font-size:12.5px;">
+                        <colgroup>
+                            <col style="width:13%">
+                            <col style="width:14%">
+                            <col style="width:41%">
+                            <col style="width:19%">
+                            <col style="width:13%">
+                        </colgroup>
+                        <thead>
+                            <tr>
+                                <th style="word-break:break-word;">Объект</th>
+                                <th>Статус</th>
+                                <th>Обоснование</th>
+                                <th>Пункт правил</th>
+                                <th>Нарушители</th>
+                            </tr>
+                        </thead>
+                        <tbody id="fstec-tbody"></tbody>
+                    </table>
+                </div>
+
+                <div class="result-item" id="ec-section" style="display:none; margin-top:16px;">
+                    <span class="label" style="color:#1E3A8A;">Экспортный контроль (Постановления №1284/1286/1288/1299/1003/1030)</span>
+                    <div id="export-cats-banner" style="display:none; margin:6px 0 10px; padding:9px 12px; background:#FFF7ED; border:1px solid #FED7AA; border-radius:8px; font-size:12.5px;"></div>
+                    <div id="ec-fundamental-banner" style="display:none; margin:6px 0 10px; padding:9px 12px; border-radius:8px; background:#F0FDF4; border:1px solid #BBF7D0; font-size:12.5px; color:#166534;"></div>
+                    <div id="ec-summary-banner" style="margin:6px 0 10px; font-size:12.5px; color:#475569;"></div>
+                    <table style="table-layout:fixed; width:100%; font-size:12.5px;">
+                        <colgroup>
+                            <col style="width:16%">
+                            <col style="width:13%">
+                            <col style="width:25%">
+                            <col style="width:28%">
+                            <col style="width:18%">
+                        </colgroup>
+                        <thead>
+                            <tr>
+                                <th style="word-break:break-word;">Объект / Термин</th>
+                                <th>Статус</th>
+                                <th>Постановление / Пункт</th>
+                                <th>Рекомендация ФСТЭК</th>
+                                <th>ТН ВЭД (подсказка)</th>
+                            </tr>
+                        </thead>
+                        <tbody id="ec-tbody"></tbody>
+                    </table>
+
+                    <div id="ec-rejected-wrapper" style="display:none; margin-top:12px;">
+                        <button type="button" id="ec-rejected-toggle-btn" style="display:flex; align-items:center; width:100%; padding:9px 13px; background:#F8FAFC; border:1px solid #CBD5E1; border-radius:9px; font-size:12.5px; color:#334155; font-weight:600; cursor:pointer; text-align:left;">
+                            <span id="ec-rejected-icon" style="margin-right:8px;">▸</span>
+                            <span>Отклонённые позиции (без признаков контроля): <span id="ec-rejected-count" style="background:#E2E8F0; color:#0F172A; padding:1px 8px; border-radius:999px; font-size:11.5px; margin-left:4px;">0</span></span>
+                            <span id="ec-rejected-hint" style="margin-left:auto; font-size:11.5px; color:#64748B; font-weight:400;">Нажмите, чтобы развернуть полный протокол</span>
+                        </button>
+                        <div id="ec-rejected-container" style="display:none; margin-top:8px; border:1px solid #E2E8F0; border-radius:9px; overflow:hidden;">
+                            <div style="background:#F8FAFC; padding:8px 12px; font-size:12px; color:#64748B; border-bottom:1px solid #E2E8F0;">
+                                Данные позиции списков экспортного контроля проверены системой и исключены в связи с несовпадением характеристик, назначения или области применения. В итоговые акты они не включаются.
+                            </div>
+                            <table style="table-layout:fixed; width:100%; font-size:12px; border-collapse:collapse; margin-top:0;">
+                                <colgroup>
+                                    <col style="width:16%">
+                                    <col style="width:13%">
+                                    <col style="width:25%">
+                                    <col style="width:28%">
+                                    <col style="width:18%">
+                                </colgroup>
+                                <thead>
+                                    <tr>
+                                        <th style="word-break:break-word;">Объект / Термин</th>
+                                        <th>Статус</th>
+                                        <th>Постановление / Пункт</th>
+                                        <th>Обоснование неприменимости</th>
+                                        <th>ТН ВЭД (подсказка)</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="ec-rejected-tbody"></tbody>
+                            </table>
+                        </div>
+                    </div>
+                    <p style="font-size:11.5px; color:#64748B; margin-top:6px;">
+                        Аудит выполнен по Постановлениям ПП РФ №1284, №1286, №1288, №1299, №1003, №1030. ФСТЭК России — лицензирующий орган в области экспортного контроля.
+                    </p>
+                </div>
+
+                <div class="result-item" id="secrets-section" style="display:none; margin-top:16px;">
+                    <span class="label" style="color:#B91C1C;">Признаки государственной тайны (Указ Президента РФ №1203)</span>
+                    <div id="secrets-body"></div>
+                    <p style="font-size:11.5px; color:#64748B; margin-top:6px;">
+                        Проверка выполнена по Указу Президента РФ №1203. Обнаружение фраз не является юридическим заключением — требуется экспертная оценка.
+                    </p>
+                </div>
+
+                <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(175px, 1fr)); gap:10px; margin-top:18px;">
+                    <button id="download-btn" class="btn" style="background-color:#2563EB; box-shadow:none; font-size:13px;">Скачать Отчет (DOCX)</button>
+                    <button id="download-voo-btn" class="btn" style="background-color:#4F46E5; box-shadow:none; font-size:13px;">Акт ВОО (DOCX)</button>
+                    <button id="download-hl-btn" class="btn" style="background-color:#D97706; box-shadow:none; font-size:13px;">Скачать Статью с подсветкой</button>
+                    <button id="download-excel-btn" class="btn" style="background-color:#15803D; box-shadow:none; font-size:13px;">Скачать Заключение (Excel)</button>
+                </div>
+            </div>
+        </div>
+
+        <div id="journal-view" class="view-card" style="display:none;">
+            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px; margin-bottom:16px;">
+                <div>
+                    <h2 style="font-size:20px; font-weight:700; color:#0F172A; margin:0 0 2px 0;">Журнал проверок статей</h2>
+                    <p style="font-size:12.5px; color:#64748B; margin:0;">Хронологический архив выполненных экспертиз и исходных файлов</p>
+                </div>
+                <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+                    <input type="text" id="journal-search" placeholder="Поиск по названию, авторам, оператору..."
+                           style="padding:7px 12px; border:1px solid #CBD5E1; border-radius:8px; font-size:12.5px; min-width:255px; background:#F8FAFC; font-family:inherit; outline:none;">
+                    <select id="journal-sort"
+                            style="padding:7px 12px; border:1px solid #CBD5E1; border-radius:8px; font-size:12.5px; background:#FFFFFF; cursor:pointer; font-family:inherit;">
+                        <option value="desc">Сначала новые</option>
+                        <option value="asc">Сначала старые</option>
+                    </select>
+                    <button type="button" id="journal-refresh-btn"
+                            style="padding:7px 14px; background:#F1F5F9; border:1px solid #CBD5E1; border-radius:8px; font-size:12.5px; color:#334155; cursor:pointer; font-weight:600; font-family:inherit;">
+                        Обновить
+                    </button>
+                </div>
+            </div>
+
+            <div style="overflow-x:auto;">
+                <table style="width:100%; border-collapse:collapse; font-size:12.5px; text-align:left;">
+                    <thead>
+                        <tr>
+                            <th style="padding:10px 10px; width:135px;">Дата анализа</th>
+                            <th style="padding:10px 10px;">Объект экспертизы (Статья)</th>
+                            <th style="padding:10px 10px; width:190px;">Авторы</th>
+                            <th style="padding:10px 10px; width:145px;">Кто выполнил анализ</th>
+                            <th style="padding:10px 10px; width:130px; text-align:center;">Файл статьи</th>
+                            <th style="padding:10px 10px; width:115px; text-align:center;">Действия</th>
+                        </tr>
+                    </thead>
+                    <tbody id="journal-table-body">
+                        <tr>
+                            <td colspan="6" style="padding:24px; text-align:center; color:#94A3B8;">Загрузка данных журнала...</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+            <div id="journal-pagination" style="display:flex; justify-content:space-between; align-items:center; margin-top:14px; font-size:12px; color:#64748B;">
+                <span id="journal-count">Всего записей: 0</span>
+            </div>
+        </div>
+
+        <div id="normative-docs-view" class="view-card" style="display:none;">
+            <div style="display:flex; justify-content:space-between; align-items:flex-start; flex-wrap:wrap; gap:14px; margin-bottom:18px; border-bottom:1px solid #E2E8F0; padding-bottom:14px;">
+                <div>
+                    <h2 style="font-size:20px; font-weight:700; color:#0F172A; margin:0 0 4px 0;">Актуальные нормативные документы экспортного контроля</h2>
+                    <p style="font-size:12.5px; color:#64748B; margin:0; line-height:1.5; max-width:740px;">
+                        Управление перечнем нормативных актов (Указы Президента РФ № 1299, 1284, 1285, 1286, 1287, 1288 и приказы ФСТЭК России). Документы со статусом «Учитывать» участвуют в анализе и классификации ТН ВЭД.
+                    </p>
+                </div>
+                <div style="display:flex; gap:8px; align-items:center;">
+                    <button type="button" id="norm-add-open-btn"
+                            style="padding:8px 16px; background:#2563EB; border:none; border-radius:8px; font-size:13px; color:#FFFFFF; cursor:pointer; font-weight:600; font-family:inherit;">
+                        + Добавить документ
+                    </button>
+                    <button type="button" id="norm-refresh-btn"
+                            style="padding:8px 14px; background:#F1F5F9; border:1px solid #CBD5E1; border-radius:8px; font-size:13px; color:#334155; cursor:pointer; font-weight:600; font-family:inherit;">
+                        Обновить
+                    </button>
+                </div>
+            </div>
+
+            <div style="overflow-x:auto;">
+                <table style="width:100%; border-collapse:collapse; font-size:12.5px; text-align:left;">
+                    <thead>
+                        <tr>
+                            <th style="padding:10px 10px; width:96px;">Номер / ID</th>
+                            <th style="padding:10px 10px;">Наименование нормативного документа</th>
+                            <th style="padding:10px 10px; width:190px;">Редакция / Статус изменений</th>
+                            <th style="padding:10px 10px; width:145px; text-align:center;">Файл документа</th>
+                            <th style="padding:10px 10px; width:140px; text-align:center;">Статус учёта</th>
+                            <th style="padding:10px 10px; width:175px; text-align:center;">Действие</th>
+                        </tr>
+                    </thead>
+                    <tbody id="normative-page-table-body">
+                        <tr><td colspan="6" style="padding:24px; text-align:center; color:#94A3B8;">Загрузка списка документов...</td></tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+    </main>
+</div>
+
+<div id="normative-doc-editor-modal" class="modal-overlay" style="display:none;">
+    <div class="modal-box" style="max-width:900px; width:94%; max-height:85vh; display:flex; flex-direction:column;">
+        <div class="modal-title" style="margin-bottom:12px;">
+            <h3 id="normative-editor-title">Редактирование файла документа</h3>
+            <button type="button" id="norm-editor-close-x" class="modal-close">✕</button>
+        </div>
+        <div style="font-size:12px; color:#64748B; margin-bottom:10px;" id="normative-editor-meta"></div>
+        <textarea id="normative-editor-textarea" style="flex:1; width:100%; min-height:420px; font-family:monospace; font-size:12.5px; line-height:1.45; padding:12px; border:1px solid #CBD5E1; border-radius:8px; resize:vertical; background:#F8FAFC;"></textarea>
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-top:14px;">
+            <span id="normative-editor-status" style="font-size:12.5px; font-weight:600;"></span>
+            <div style="display:flex; gap:10px;">
+                <button type="button" id="norm-editor-close-btn" class="btn-cancel">Закрыть</button>
+                <button type="button" class="btn-save" id="btn-save-normative-file" style="background:#2563EB;">Сохранить файл</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div id="add-normative-doc-modal" class="modal-overlay" style="display:none;">
+    <div class="modal-box" style="max-width:640px; width:92%;">
+        <div class="modal-title" style="margin-bottom:14px;">
+            <h3>Добавить нормативный документ</h3>
+            <button type="button" id="norm-add-close-x" class="modal-close">✕</button>
+        </div>
+        <p style="font-size:12.5px; color:#64748B; margin-top:0; margin-bottom:14px;">
+            Внесите данные нового нормативного акта, указа или приказа для учёта в системе экспортного контроля.
+        </p>
+        <div style="display:flex; flex-direction:column; gap:12px;">
+            <div>
+                <label style="display:block; font-size:12px; font-weight:600; color:#334155; margin-bottom:4px;">Идентификатор / Номер документа *</label>
+                <input type="text" id="add-norm-id" placeholder="Например: 1290 или ПП-РФ-2138 или FSTEC-40"
+                       style="width:100%; padding:8px 12px; border:1px solid #CBD5E1; border-radius:8px; font-size:13px;">
+            </div>
+            <div>
+                <label style="display:block; font-size:12px; font-weight:600; color:#334155; margin-bottom:4px;">Наименование документа *</label>
+                <input type="text" id="add-norm-title" placeholder="Например: Список оборудования и материалов..."
+                       style="width:100%; padding:8px 12px; border:1px solid #CBD5E1; border-radius:8px; font-size:13px;">
+            </div>
+            <div>
+                <label style="display:block; font-size:12px; font-weight:600; color:#334155; margin-bottom:4px;">Редакция / Дата изменений</label>
+                <input type="text" id="add-norm-revision" placeholder="Например: Действующая редакция от 2026 г."
+                       style="width:100%; padding:8px 12px; border:1px solid #CBD5E1; border-radius:8px; font-size:13px;">
+            </div>
+            <div>
+                <label style="display:block; font-size:12px; font-weight:600; color:#334155; margin-bottom:4px;">Имя файла (сохраняется в каталог data/)</label>
+                <input type="text" id="add-norm-filename" placeholder="Например: 1290.txt или decree_custom.txt"
+                       style="width:100%; padding:8px 12px; border:1px solid #CBD5E1; border-radius:8px; font-size:13px;">
+            </div>
+            <div>
+                <label style="display:block; font-size:12px; font-weight:600; color:#334155; margin-bottom:4px;">Текст документа (опционально)</label>
+                <textarea id="add-norm-content" placeholder="Вставьте сюда текст нормативного документа или фрагменты контрольного списка..."
+                          style="width:100%; min-height:110px; padding:8px 12px; border:1px solid #CBD5E1; border-radius:8px; font-size:12.5px; font-family:monospace; resize:vertical; background:#F8FAFC;"></textarea>
+            </div>
+            <div style="display:flex; align-items:center; gap:8px;">
+                <input type="checkbox" id="add-norm-enabled" checked style="width:16px; height:16px; cursor:pointer;">
+                <label for="add-norm-enabled" style="font-size:13px; font-weight:600; color:#166534; cursor:pointer;">
+                    Учитывать документ при анализе сразу после добавления
+                </label>
+            </div>
+        </div>
+        <div class="modal-footer">
+            <button type="button" id="norm-add-cancel-btn" class="btn-cancel">Отмена</button>
+            <button type="button" class="btn-save" id="btn-save-new-normative">Добавить документ</button>
+        </div>
+    </div>
+</div>
+
+<div id="commission-modal" class="modal-overlay" style="display:none;">
+    <div class="modal-box wide" style="max-width:760px; width:94%; max-height:88vh; overflow-y:auto;">
+        <div class="modal-title">
+            <h3>Выбор подразделения и настройки экспертной комиссии</h3>
+            <button type="button" id="commission-close-x" class="modal-close">✕</button>
+        </div>
+        <p style="font-size:12.5px; color:#64748B; margin:0 0 12px;">
+            При смене института реквизиты подставляются автоматически. Любые изменения состава комиссии применяются ко всем выгружаемым файлам («report.docx», «Акт ВОО (DOCX)», «Заключение.xlsx»).
+        </p>
+
+        <div class="expert-fields" style="display:grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap:12px;">
+            <label class="expert-field" style="grid-column: 1 / -1;">Институт / Подразделение
+                <div style="display:flex; gap:8px; margin-top:4px;">
+                    <select id="expert-institution" style="flex:1;">
+                        <option value="Институт энергетики и автоматизированных систем">Институт энергетики и автоматизированных систем (ИЭиАС)</option>
+                        <option value="Институт металлургии, машиностроения и материалообработки">Институт металлургии, машиностроения и материалообработки (ИММиМ)</option>
+                        <option value="Институт горного дела и транспорта">Институт горного дела и транспорта (ИГДиТ)</option>
+                        <option value="Институт строительства, архитектуры и искусства">Институт строительства, архитектуры и искусства (ИСАиИ)</option>
+                        <option value="Институт естествознания и стандартизации">Институт естествознания и стандартизации (ИЕиС)</option>
+                        <option value="Институт гуманитарного образования">Институт гуманитарного образования (ИГО)</option>
+                        <option value="Институт экономики и управления">Институт экономики и управления (ИЭиУ)</option>
+                        <option value="Многопрофильный колледж">Многопрофильный колледж (МпК)</option>
+                        <option value="__custom__">Другое подразделение…</option>
+                    </select>
+                    <button type="button" id="commission-new-inst-btn" class="btn" style="background:#475569; padding:6px 12px; font-size:12.5px; box-shadow:none;">+ Новый</button>
+                    <button type="button" id="commission-del-inst-btn" class="btn" style="background:#DC2626; padding:6px 12px; font-size:12.5px; box-shadow:none;" title="Удалить пользовательский профиль">✕</button>
+                </div>
+                <input id="expert-institution-custom" class="expert-custom is-hidden" type="text" placeholder="Введите название подразделения" style="margin-top:6px;">
+            </label>
+
+            <label class="expert-field">Директор подразделения (ФИО)
+                <input id="expert-director" type="text" placeholder="например: А.С. Савинов">
+            </label>
+
+            <label class="expert-field">Должность директора (полная)
+                <input id="expert-director-title" type="text" placeholder="директор института...">
+            </label>
+
+            <label class="expert-field">Приказ о создании экспертной группы
+                <input id="expert-order" type="text" placeholder="например: приказ № 108/ОД от 18.02.2024 г.">
+            </label>
+
+            <label class="expert-field">Руководитель экспертной группы
+                <input id="expert-leader" type="text" placeholder="например: Варганов А.В.">
+            </label>
+
+            <label class="expert-field">Шифр ИЗЭК
+                <input id="expert-izek-code" type="text" placeholder="например: 15">
+            </label>
+
+            <label class="expert-field">Режим публикации
+                <select id="expert-publication">
+                    <option value="Открытое опубликование">Открытое опубликование</option>
+                    <option value="Не предназначено для открытого опубликования">Не предназначено для открытого опубликования</option>
+                    <option value="Требуется дополнительная экспертиза">Требуется дополнительная экспертиза</option>
+                </select>
+            </label>
+
+            <label class="expert-field" style="grid-column: 1 / -1;">Комиссия внутреннего экспортного контроля
+                <input id="expert-commission" type="text" value="Комиссия внутреннего экспортного контроля организации">
+            </label>
+
+            <div style="grid-column: 1 / -1; background:#F8FAFC; border:1px solid #E2E8F0; border-radius:10px; padding:12px;">
+                <div class="comm-experts-header">
+                    <span style="font-weight:700; color:#0F172A; font-size:13px;">Состав экспертов комиссии</span>
+                    <button type="button" id="add-commission-member-btn" class="commission-open-btn" style="padding:5px 11px; font-size:12px;">+ Добавить члена комиссии</button>
+                </div>
+                <div style="font-size:11.5px; color:#64748B; margin-bottom:8px;">
+                    Первые 3 эксперта попадают в бланк «МЕНЮ ввода данных» и листы Excel-заключения; полный список включается в «Акт ВОО (DOCX)» и «report.docx».
+                </div>
+                <div id="commission-experts-list"></div>
+                <input type="hidden" id="exp1-fio"><input type="hidden" id="exp1-pos">
+                <input type="hidden" id="exp2-fio"><input type="hidden" id="exp2-pos">
+                <input type="hidden" id="exp3-fio"><input type="hidden" id="exp3-pos">
+                <textarea id="expert-members" style="display:none;"></textarea>
+            </div>
+
+            <label class="expert-note" style="grid-column: 1 / -1;">Особое мнение / комментарий эксперта
+                <textarea id="expert-recommendation" rows="2" placeholder="Необязательно. Если оставить пустым, будет использована стандартная рекомендация анализа."></textarea>
+            </label>
+        </div>
+
+        <div style="margin-top:10px; min-height:18px;">
+            <span id="expert-profile-status" style="font-size:12.5px; color:#15803D; font-weight:600;"></span>
+        </div>
+
+        <div class="modal-footer" style="justify-content:space-between; flex-wrap:wrap; gap:8px;">
+            <button type="button" id="save-commission-btn" class="btn" style="background:#15803D; font-size:13px; padding:8px 16px; box-shadow:none;">Сохранить</button>
+            <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                <button type="button" id="commission-close-btn" class="btn-cancel">Закрыть</button>
+                <button type="button" id="apply-commission-btn" class="btn-save" style="background:#2563EB;">Применить</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div id="account-fio-modal" class="modal-overlay" style="display:none;">
+    <div class="modal-box" style="max-width:440px; width:92%;">
+        <div class="modal-title">
+            <h3>Профиль сотрудника</h3>
+            <button type="button" id="account-fio-close-x" class="modal-close">✕</button>
+        </div>
+        <p style="font-size:12.5px; color:#64748B; margin:0 0 10px;">
+            Укажите ФИО для автоматической фиксации эксперта в журнале проверок ({{ current_user_email }}).
+        </p>
+        <input type="text" id="account-fio-input" value="{{ current_user_fio }}" placeholder="например: Иванов И.И."
+               style="width:100%; box-sizing:border-box; padding:9px 11px; border:1px solid #CBD5E1; border-radius:8px; font-size:13.5px;">
+        <div class="modal-footer" style="margin-top:12px;">
+            <button type="button" id="account-fio-cancel-btn" class="btn-cancel">Отмена</button>
+            <button type="button" id="save-account-fio-btn" class="btn-save">Сохранить ФИО</button>
+        </div>
+    </div>
+</div>
+
+{% if is_admin %}
+<div id="settings-modal" class="modal-overlay" style="display:none;">
+    <div class="modal-box wide">
+        <div class="modal-title">
+            <h3>Настройки локальной модели и промптов</h3>
+            <button type="button" id="settings-close-x" class="modal-close">✕</button>
+        </div>
+
+        <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(240px, 1fr)); gap:14px; margin-bottom:16px;">
+            <div class="settings-section" style="margin:0;">
+                <div class="settings-section-title">Локальная модель (Ollama)</div>
+                <div class="select-manage-row">
+                    <select id="settings-model-select"></select>
+                    <button type="button" id="ollama-show-add-btn" class="icon-btn success" title="Добавить модель">+</button>
+                    <button type="button" id="ollama-remove-btn" class="icon-btn danger" title="Удалить выбранную">−</button>
+                </div>
+                <div class="inline-add-row" id="ollama-add-row">
+                    <input type="text" id="new-ollama-input" placeholder="Название модели (напр. llama3.2:3b)">
+                    <button type="button" id="ollama-confirm-add-btn" class="icon-btn confirm" title="Добавить">✓</button>
+                    <button type="button" id="ollama-cancel-add-btn" class="icon-btn" title="Отмена">✗</button>
+                </div>
+            </div>
+
+            <div class="settings-section" id="prompt-settings-section" style="margin:0;">
+                <div class="settings-section-title">Системный промпт</div>
+                <div class="select-manage-row">
+                    <select id="settings-prompt-select"></select>
+                    <button type="button" id="prompt-edit-btn" class="icon-btn" title="Редактировать">✏</button>
+                    <button type="button" id="prompt-add-btn" class="icon-btn success" title="Добавить">+</button>
+                    <button type="button" id="prompt-del-btn" class="icon-btn danger" title="Удалить выбранный">−</button>
+                </div>
+            </div>
+        </div>
+
+        <div class="settings-section" id="fstec-settings-section" style="background:#F8FAFC; border:1px solid #E2E8F0; border-radius:10px; padding:12px 14px; margin-bottom:0;">
+            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
+                <span style="font-size:12.5px; font-weight:600; color:#334155;">Логотип организации и нормативная база ФСТЭК</span>
+                <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+                    <label id="logo-upload-label" style="cursor:pointer; background:#EFF6FF; color:#1D4ED8; border:1px solid #BFDBFE; padding:5px 12px; border-radius:999px; font-size:12px; font-weight:600;">
+                        Загрузить логотип
+                        <input type="file" id="logo-file-input" accept=".png,.jpg,.jpeg,.webp" style="display:none;">
+                    </label>
+                    <button type="button" id="fstec-modal-check-btn" style="background:#FFFFFF; color:#334155; border:1px solid #CBD5E1; padding:5px 12px; border-radius:999px; font-size:12px; font-weight:600; cursor:pointer;">Проверить ФСТЭК</button>
+                </div>
+            </div>
+            <div style="margin-top:6px; display:flex; gap:12px; align-items:center; flex-wrap:wrap;">
+                <span id="logo-upload-status" style="font-size:12px; color:#475569;"></span>
+                <span id="fstec-update-status" style="font-size:12px; color:#16A34A; font-weight:600;"></span>
+            </div>
+            <div id="fstec-decrees-list" style="margin-top:8px; font-size:12px; color:#334155; max-height:110px; overflow-y:auto; display:none; background:#FFFFFF; padding:8px; border-radius:7px; border:1px solid #E2E8F0;"></div>
+        </div>
+
+        <div class="modal-footer">
+            <button type="button" id="settings-cancel-btn" class="btn-cancel">Отмена</button>
+            <button type="button" id="settings-save-btn" class="btn-save">Сохранить</button>
+        </div>
+    </div>
+</div>
+
+<div id="prompt-modal" class="modal-overlay" style="display:none;">
+    <div class="modal-box wide">
+        <div class="modal-title">
+            <h3 id="prompt-modal-title">Редактировать промпт</h3>
+            <button type="button" id="prompt-close-x" class="modal-close">✕</button>
+        </div>
+        <label class="prompt-field-label">Название:</label>
+        <input type="text" id="prompt-edit-title" placeholder="Название промпта...">
+        <label class="prompt-field-label">Содержимое:</label>
+        <textarea id="prompt-edit-content" rows="15" placeholder="Текст системного промпта..."></textarea>
+        <div class="modal-footer" style="border-top:none; margin-top:8px; padding-top:0;">
+            <button type="button" id="prompt-cancel-btn" class="btn-cancel">Отмена</button>
+            <button type="button" id="prompt-save-btn" class="btn-save">Сохранить</button>
+        </div>
+    </div>
+</div>
+{% endif %}
+
+<div id="recalculating-overlay" style="display:none; position:fixed; top:0; left:0; width:100vw; height:100vh; background:rgba(15,23,42,0.72); backdrop-filter:blur(6px); z-index:999999; flex-direction:column; align-items:center; justify-content:center; color:#fff; font-family:system-ui,-apple-system,sans-serif;">
+    <div style="background:#1e293b; border:1px solid #334155; border-radius:18px; padding:36px 42px; max-width:480px; text-align:center; box-shadow:0 25px 50px -12px rgba(0,0,0,0.6);">
+        <div style="width:52px; height:52px; border:4px solid #38bdf8; border-top-color:transparent; border-radius:50%; animation:spin-recalc 0.8s linear infinite; margin:0 auto 20px;"></div>
+        <h3 id="recalc-title" style="margin:0 0 10px; font-size:1.25em; font-weight:700; color:#f8fafc;">Актуализация данных экспертизы...</h3>
+        <p id="recalc-desc" style="margin:0; font-size:0.92em; color:#94a3b8; line-height:1.5;">Идет автоматический пересчет ключевых слов, частоты упоминаний, кодов ТН ВЭД и правил экспортного контроля.</p>
+    </div>
+</div>
+
+<script id="ec-boot-config" type="application/json">{{ boot_config|tojson }}</script>
+<script src="{{ url_for('static', filename='fstec_risk.js') }}"></script>
+<script src="{{ url_for('static', filename='js/utils.js') }}"></script>
+<script src="{{ url_for('static', filename='js/state.js') }}"></script>
+<script src="{{ url_for('static', filename='js/api.js') }}"></script>
+<script src="{{ url_for('static', filename='js/commission.js') }}"></script>
+<script src="{{ url_for('static', filename='js/normative.js') }}"></script>
+<script src="{{ url_for('static', filename='js/journal.js') }}"></script>
+<script src="{{ url_for('static', filename='js/jobs.js') }}"></script>
+<script src="{{ url_for('static', filename='js/main.js') }}"></script>
+
+</body>
+</html>
+

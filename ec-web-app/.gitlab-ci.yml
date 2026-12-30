@@ -1,0 +1,27 @@
+stages:
+  - lint
+  - test
+
+image: python:3.11-slim
+
+variables:
+  PIP_CACHE_DIR: "$CI_PROJECT_DIR/.cache/pip"
+  PYTHONDONTWRITEBYTECODE: "1"
+
+cache:
+  paths:
+    - .cache/pip
+
+before_script:
+  - pip install --no-cache-dir -r requirements.txt
+
+lint:
+  stage: lint
+  script:
+    - ruff check --select E9,F63,F7,F82 ec_web scripts tests wsgi.py
+
+test:
+  stage: test
+  script:
+    - python -m pytest -v
+
